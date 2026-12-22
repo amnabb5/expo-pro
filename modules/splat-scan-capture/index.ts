@@ -49,7 +49,10 @@ export interface CaptureEvent {
   warning: string | null; // transient, human readable
 }
 
+export type CaptureMode = "wide" | "ultrawide";
+
 export interface StartOptions {
+  mode?: CaptureMode;
   depthStride?: number; // keep every Nth depth frame, default 1
   recordUltraWideSideVideo?: boolean; // experimental Mode A side recording
 }
@@ -123,7 +126,7 @@ export interface TransferState {
 
 interface SplatScanCaptureNative {
   requestPermissions(): Promise<{ camera: boolean }>;
-  preparePreview(): Promise<void>;
+  preparePreview(mode?: CaptureMode): Promise<void>;
   getStorageInfo(): Promise<{ freeBytes: number; totalBytes: number }>;
   listSessions(): Promise<SessionInfo[]>;
   startCapture(options: StartOptions): Promise<SessionInfo>;
@@ -149,7 +152,10 @@ interface SplatScanCaptureNative {
 
 const native = requireNativeModule("SplatScanCapture");
 
-/** Native ARKit camera preview view (full-bleed, shares the capture session). */
-export const SplatScanPreviewView = requireNativeViewManager("SplatScanCapture");
+/** Native camera preview view (ARKit 1x + LiDAR, or 0.5x Ultra-Wide + IMU). */
+export const SplatScanPreviewView: React.ComponentType<{
+  style?: any;
+  mode?: CaptureMode;
+}> = requireNativeViewManager("SplatScanCapture");
 
 export default native as SplatScanCaptureNative;

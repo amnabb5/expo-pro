@@ -5,6 +5,7 @@ import * as Haptics from "expo-haptics";
 
 import {
   CaptureEvent,
+  CaptureMode,
   PathSample,
   SplatScanPreviewView,
 } from "../../modules/splat-scan-capture";
@@ -18,6 +19,7 @@ import { colors, radius, spacing } from "../theme";
 
 export function CaptureScreen() {
   const nav = useNav();
+  const [mode, setMode] = useState<CaptureMode>("wide");
   const [ready, setReady] = useState<"loading" | "ok" | "denied" | "error">("loading");
   const [errorMsg, setErrorMsg] = useState("");
   const [recording, setRecording] = useState(false);
@@ -27,6 +29,8 @@ export function CaptureScreen() {
   const [warning, setWarning] = useState<string | null>(null);
   const warnTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const recordingRef = useRef(false);
+  const modeRef = useRef<CaptureMode>("wide");
+  modeRef.current = mode;
 
   useEffect(() => {
     activateKeepAwakeAsync().catch(() => {});
@@ -37,6 +41,10 @@ export function CaptureScreen() {
 
   useEffect(() => {
     let cancelled = false;
+    setReady("loading");
+    setErrorMsg("");
+    setEv(null);
+    setPath([]);
     (async () => {
       try {
         const perms = await capture.requestPermissions();
@@ -45,7 +53,7 @@ export function CaptureScreen() {
           setReady("denied");
           return;
         }
-        await capture.preparePreview();
+        await capture.preparePreview(mode);
         if (!cancelled) setReady("ok");
       } catch (e: any) {
         if (!cancelled) {
@@ -60,7 +68,7 @@ export function CaptureScreen() {
         capture.stopPreview().catch(() => {});
       }
     };
-  }, []);
+  }, [mode]);
 
   useCaptureEvent(
     useCallback((e: CaptureEvent) => {
@@ -94,7 +102,7 @@ export function CaptureScreen() {
     }
     try {
       Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-      await capture.startCapture({ depthStride: 1 });
+      await capture.startCapture({ mode: modeRef.current, depthStride: 1 });
       recordingRef.current = true;
       setRecording(true);
     } catch (e: any) {
@@ -133,7 +141,7 @@ export function CaptureScreen() {
   return (
     <View style={styles.root}>
       {ready === "ok" ? (
-        <SplatScanPreviewView style={StyleSheet.absoluteFill} />
+        <SplatScanPreviewView style={StyleSheet.absoluteFill} mode={mode} />
       ) : null}
 
       {/* scrim for HUD legibility */}
@@ -157,18 +165,46 @@ export function CaptureScreen() {
           </View>
         </View>
         <Text style={styles.hudLine}>
-          {`${fps} fps   1920x1440   depth ${depthFps} fps`}
+          {mode === "ultrawide"
+            ? `${fps} fps   0.5x 4K   IMU 100 Hz`
+            : `${fps} fps   1920x1440   depth ${depthFps} fps`}
         </Text>
         <Text style={styles.hudSub}>
           {[
-            ev ? trackingLabel(ev.tracking) : null,
-            ev && ev.depthFps > 0 ? "LiDAR on" : null,
+            mode === "ultrawide" ? "Orientation poses" : ev ? trackingLabel(ev.tracking) : null,
+            mode === "wide" && ev && ev.depthFps > 0 ? "LiDAR on" : null,
+            mode === "ultrawide" ? "No LiDAR" : null,
             ev ? thermalLabel(ev.thermal) : null,
             ev ? `${formatBytes(ev.freeBytes)} free` : null,
           ]
             .filter(Boolean)
             .join("  ·  ")}
         </Text>
+        {!recording ? (
+          <View style={styles.modeRow}>
+            {(
+              [
+                { id: "wide", label: "1x LiDAR" },
+                { id: "ultrawide", label: "0.5x + IMU" },
+              ] as const
+            ).map((opt) => (
+              <Pressable
+                key={opt.id}
+                onPress={() => {
+                  if (mode !== opt.id) {
+                    Haptics.selectionAsync().catch(() => {});
+                    setMode(opt.id);
+                  }
+                }}
+                style={[styles.modePill, mode === opt.id && styles.modePillActive]}
+              >
+                <Text style={[styles.modeText, mode === opt.id && styles.modeTextActive]}>
+                  {opt.label}
+                </Text>
+              </Pressable>
+            ))}
+          </View>
+        ) : null}
       </View>
 
       {/* permission / error states */}
@@ -354,5 +390,32 @@ const styles = StyleSheet.create({
     borderRadius: 10,
     width: 30,
     height: 30,
+  },
+  modeRow: {
+    flexDirection: "row",
+    alignSelf: "center",
+    backgroundColor: "rgba(20,20,22,0.82)",
+    borderRadius: 100,
+    padding: 3,
+    marginTop: 10,
+    gap: 4,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.hairline,
+  },
+  modePill: {
+    paddingHorizontal: 14,
+    paddingVertical: 5,
+    borderRadius: 100,
+  },
+  modePillActive: {
+    backgroundColor: colors.accent,
+  },
+  modeText: {
+    color: colors.textDim,
+    fontSize: 12,
+    fontWeight: "600",
+  },
+  modeTextActive: {
+    color: "#000",
   },
 });

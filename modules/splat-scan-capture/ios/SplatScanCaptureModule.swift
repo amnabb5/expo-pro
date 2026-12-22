@@ -7,6 +7,9 @@ public class SplatScanCaptureModule: Module {
   static var transferSink: ((Bool, String, Int) -> Void)?
   static var diagnosticSink: ((String, String) -> Void)?
 
+  /// Active capture mode: "wide" (ARKit + LiDAR) or "ultrawide" (0.5x + CoreMotion IMU)
+  static var activeMode: String = "wide"
+
   public func definition() -> ModuleDefinition {
     Name("SplatScanCapture")
 
@@ -23,7 +26,14 @@ public class SplatScanCaptureModule: Module {
         self?.sendEvent("onDiagnosticProgress", ["step": step, "detail": detail])
       }
       CaptureEngine.shared.eventSink = { [weak self] body in
-        self?.sendEvent("onCaptureEvent", body)
+        if SplatScanCaptureModule.activeMode == "wide" {
+          self?.sendEvent("onCaptureEvent", body)
+        }
+      }
+      UltraWideCaptureEngine.shared.eventSink = { [weak self] body in
+        if SplatScanCaptureModule.activeMode == "ultrawide" {
+          self?.sendEvent("onCaptureEvent", body)
+        }
       }
     }
 
@@ -33,12 +43,34 @@ public class SplatScanCaptureModule: Module {
       }
     }
 
-    AsyncFunction("preparePreview") { (promise: Promise) in
-      do {
-        try CaptureEngine.shared.prepare()
-        promise.resolve(nil)
-      } catch {
-        promise.reject("PREPARE_ERROR", error.localizedDescription)
+    AsyncFunction("preparePreview") { (mode: String?, promise: Promise) in
+      let nextMode = (mode == "ultrawide") ? "ultrawide" : "wide"
+      let prevMode = SplatScanCaptureModule.activeMode
+      if prevMode != nextMode {
+        if prevMode == "ultrawide" {
+          UltraWideCaptureEngine.shared.cancelPreview()
+        } else {
+          CaptureEngine.shared.cancelPreview()
+        }
+      }
+      SplatScanCaptureModule.activeMode = nextMode
+
+      if nextMode == "ultrawide" {
+        UltraWideCaptureEngine.shared.prepare { result in
+          switch result {
+          case .success:
+            promise.resolve(nil)
+          case .failure(let error):
+            promise.reject("PREPARE_ERROR", error.localizedDescription)
+          }
+        }
+      } else {
+        do {
+          try CaptureEngine.shared.prepare()
+          promise.resolve(nil)
+        } catch {
+          promise.reject("PREPARE_ERROR", error.localizedDescription)
+        }
       }
     }
 
@@ -58,19 +90,34 @@ public class SplatScanCaptureModule: Module {
     }
 
     AsyncFunction("startCapture") { (options: StartOptions) -> [String: Any] in
+      let mode = (options.mode == "ultrawide") ? "ultrawide" : SplatScanCaptureModule.activeMode
+      SplatScanCaptureModule.activeMode = mode
+      if mode == "ultrawide" {
+        return try UltraWideCaptureEngine.shared.start()
+      }
       let depthStride = max(1, options.depthStride ?? 1)
       let uwSide = options.recordUltraWideSideVideo ?? false
       return try CaptureEngine.shared.start(depthStride: depthStride, recordUltraWideSideVideo: uwSide)
     }.runOnQueue(DispatchQueue(label: "splatscan.control"))
 
     AsyncFunction("stopCapture") { (promise: Promise) in
-      CaptureEngine.shared.finalize(reason: "manual") { info in
-        promise.resolve(info)
+      if SplatScanCaptureModule.activeMode == "ultrawide" {
+        UltraWideCaptureEngine.shared.finalize(reason: "manual") { info in
+          promise.resolve(info)
+        }
+      } else {
+        CaptureEngine.shared.finalize(reason: "manual") { info in
+          promise.resolve(info)
+        }
       }
     }
 
     AsyncFunction("stopPreview") { () in
-      CaptureEngine.shared.cancelPreview()
+      if SplatScanCaptureModule.activeMode == "ultrawide" {
+        UltraWideCaptureEngine.shared.cancelPreview()
+      } else {
+        CaptureEngine.shared.cancelPreview()
+      }
     }
 
     AsyncFunction("renameSession") { (id: String, name: String) -> [String: Any] in
@@ -132,6 +179,9 @@ public class SplatScanCaptureModule: Module {
     }
 
     View(SplatScanPreviewView.self) {
+      Prop("mode") { (view: SplatScanPreviewView, mode: String?) in
+        view.setMode(mode == "ultrawide" ? "ultrawide" : "wide")
+      }
     }
   }
 }
@@ -139,6 +189,7 @@ public class SplatScanCaptureModule: Module {
 // MARK: - Records (JS option objects)
 
 struct StartOptions: Record {
+  @Field var mode: String?
   @Field var depthStride: Int?
   @Field var recordUltraWideSideVideo: Bool?
   init() {}

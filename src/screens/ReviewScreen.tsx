@@ -189,8 +189,16 @@ export function ReviewScreen({ id }: { id: string }) {
 
         <SectionLabel>Mode</SectionLabel>
         <Row
-          title={meta?.mode === "B" ? "Mode B - wide camera + LiDAR" : "Mode B"}
-          subtitle={meta?.mode_description ?? "ARKit wide camera + LiDAR sceneDepth + poses (single clock)"}
+          title={
+            meta?.mode === "UW_IMU"
+              ? "0.5x Ultra-Wide + CoreMotion IMU"
+              : meta?.mode === "B"
+                ? "Mode B - wide camera + LiDAR"
+                : "Mode B"
+          }
+          subtitle={
+            meta?.mode_description ?? "ARKit wide camera + LiDAR sceneDepth + poses (single clock)"
+          }
           icon={<IconPose size={20} color={colors.textDim} />}
           chevron={false}
         />

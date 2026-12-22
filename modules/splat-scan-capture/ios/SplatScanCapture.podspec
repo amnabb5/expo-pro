@@ -24,5 +24,5 @@ Pod::Spec.new do |s|
     "SWIFT_COMPILATION_MODE" => "wholemodule"
   }
 
-  s.frameworks = "ARKit", "AVFoundation", "CoreImage", "CoreGraphics", "ImageIO", "Network", "CoreMedia"
+  s.frameworks = "ARKit", "AVFoundation", "CoreImage", "CoreGraphics", "CoreMedia", "CoreMotion", "ImageIO", "Network"
 end

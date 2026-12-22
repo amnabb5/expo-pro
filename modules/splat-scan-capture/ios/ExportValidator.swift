@@ -232,6 +232,7 @@ enum ExportZipper {
           (dir.appendingPathComponent("video.mp4"), "video.mp4"),
           (dir.appendingPathComponent("capture_meta.json"), "capture_meta.json"),
           (dir.appendingPathComponent("poses.jsonl"), "poses_raw.jsonl"),
+          (dir.appendingPathComponent("imu_poses.jsonl"), "imu_poses.jsonl"),
         ]
         for (u, n) in extras where fm.fileExists(atPath: u.path) {
           files.append((u, n))
