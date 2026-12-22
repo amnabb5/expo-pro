@@ -64,6 +64,8 @@ final class UltraWideCaptureEngine: NSObject, AVCaptureVideoDataOutputSampleBuff
   private var latestAccel = SIMD3<Double>(0, 0, 0)
   private var latestGravity = SIMD3<Double>(0, -1, 0)
   private var cameraLocked = false
+  private var imuBuffer = Data()
+  private var metricsTick = 0
 
   var eventSink: (([String: Any]) -> Void)?
 
@@ -134,19 +136,35 @@ final class UltraWideCaptureEngine: NSObject, AVCaptureVideoDataOutputSampleBuff
     }
     captureSession.addInput(input)
 
-    // Pick best 4K30 (or highest-res >= 30 fps) format
+    // Pick best 4K30 8-bit 420f format (avoids slow 10-bit HDR software conversion)
     let chosenFormat = pickBestFormat(for: device)
     if let fmt = chosenFormat {
       try device.lockForConfiguration()
       device.activeFormat = fmt
       device.activeVideoMinFrameDuration = CMTime(value: 1, timescale: 30)
       device.activeVideoMaxFrameDuration = CMTime(value: 1, timescale: 30)
+      if device.isFocusModeSupported(.continuousAutoFocus) {
+        device.focusMode = .continuousAutoFocus
+      }
+      if device.isSmoothAutoFocusSupported {
+        device.isSmoothAutoFocusEnabled = true
+      }
+      if device.isAutoFocusRangeRestrictionSupported {
+        device.autoFocusRangeRestriction = .none
+      }
+      if device.isExposureModeSupported(.continuousAutoExposure) {
+        device.exposureMode = .continuousAutoExposure
+      }
+      if device.isWhiteBalanceModeSupported(.continuousAutoWhiteBalance) {
+        device.whiteBalanceMode = .continuousAutoWhiteBalance
+      }
       let dims = CMVideoFormatDescriptionGetDimensions(fmt.formatDescription)
       videoWidth = Int(dims.width)
       videoHeight = Int(dims.height)
       fovDeg = fmt.videoFieldOfView
       device.unlockForConfiguration()
     }
+    captureSession.automaticallyConfiguresCaptureDeviceForWideColor = false
 
     let output = AVCaptureVideoDataOutput()
     output.videoSettings = [
@@ -165,7 +183,8 @@ final class UltraWideCaptureEngine: NSObject, AVCaptureVideoDataOutputSampleBuff
   }
 
   private func pickBestFormat(for device: AVCaptureDevice) -> AVCaptureDevice.Format? {
-    var best4K: AVCaptureDevice.Format?
+    var best4K8Bit: AVCaptureDevice.Format?
+    var best4KAny: AVCaptureDevice.Format?
     var bestAny: AVCaptureDevice.Format?
     var bestPixels = 0
 
@@ -175,17 +194,24 @@ final class UltraWideCaptureEngine: NSObject, AVCaptureVideoDataOutputSampleBuff
       }
       if !supports30 { continue }
       let dims = CMVideoFormatDescriptionGetDimensions(fmt.formatDescription)
+      let subType = CMFormatDescriptionGetMediaSubType(fmt.formatDescription)
+      let is8Bit420f = (subType == kCVPixelFormatType_420YpCbCr8BiPlanarFullRange)
       let px = Int(dims.width) * Int(dims.height)
       if Int(dims.width) == 3840 && Int(dims.height) == 2160 {
-        best4K = fmt
-        break
-      }
-      if px > bestPixels {
+        if is8Bit420f && !fmt.isVideoBinned {
+          return fmt
+        }
+        if is8Bit420f && best4K8Bit == nil {
+          best4K8Bit = fmt
+        } else if best4KAny == nil {
+          best4KAny = fmt
+        }
+      } else if px > bestPixels && is8Bit420f {
         bestPixels = px
         bestAny = fmt
       }
     }
-    return best4K ?? bestAny
+    return best4K8Bit ?? best4KAny ?? bestAny
   }
 
   // MARK: - Camera lock
@@ -194,9 +220,11 @@ final class UltraWideCaptureEngine: NSObject, AVCaptureVideoDataOutputSampleBuff
     guard let dev = videoDevice else { return }
     do {
       try dev.lockForConfiguration()
+      // Lock AE/AWB to avoid flicker/floaters, but KEEP continuous autofocus active
+      // on the 0.5x macro-capable ultra-wide lens so shots stay sharp while moving.
       if dev.isExposureModeSupported(.locked) { dev.exposureMode = .locked }
       if dev.isWhiteBalanceModeSupported(.locked) { dev.whiteBalanceMode = .locked }
-      if dev.isFocusModeSupported(.locked) { dev.focusMode = .locked }
+      if dev.isFocusModeSupported(.continuousAutoFocus) { dev.focusMode = .continuousAutoFocus }
       dev.unlockForConfiguration()
       cameraLocked = true
     } catch {
@@ -254,7 +282,11 @@ final class UltraWideCaptureEngine: NSObject, AVCaptureVideoDataOutputSampleBuff
           grav.x, grav.y, grav.z
         )
         if let data = line.data(using: .utf8) {
-          handle.write(data)
+          self.imuBuffer.append(data)
+          if self.imuBuffer.count >= 8192 {
+            handle.write(self.imuBuffer)
+            self.imuBuffer.removeAll(keepingCapacity: true)
+          }
         }
       }
     }
@@ -326,6 +358,10 @@ final class UltraWideCaptureEngine: NSObject, AVCaptureVideoDataOutputSampleBuff
       if wasCapturing {
         self.poseHandle?.closeFile()
         self.poseHandle = nil
+        if let handle = self.imuHandle, !self.imuBuffer.isEmpty {
+          handle.write(self.imuBuffer)
+          self.imuBuffer.removeAll()
+        }
         self.imuHandle?.closeFile()
         self.imuHandle = nil
         self.finishWriter()
@@ -392,13 +428,12 @@ final class UltraWideCaptureEngine: NSObject, AVCaptureVideoDataOutputSampleBuff
     let w = width / 2 * 2
     let h = height / 2 * 2
     let settings: [String: Any] = [
-      AVVideoCodecKey: AVVideoCodecType.h264,
+      AVVideoCodecKey: AVVideoCodecType.hevc,
       AVVideoWidthKey: w,
       AVVideoHeightKey: h,
       AVVideoCompressionPropertiesKey: [
-        AVVideoAverageBitRateKey: 60_000_000,
+        AVVideoAverageBitRateKey: 35_000_000,
         AVVideoExpectedSourceFrameRateKey: 30,
-        AVVideoProfileLevelKey: AVVideoProfileLevelH264HighAutoLevel,
       ],
     ]
     let input = AVAssetWriterInput(mediaType: .video, outputSettings: settings)
@@ -486,6 +521,10 @@ final class UltraWideCaptureEngine: NSObject, AVCaptureVideoDataOutputSampleBuff
   private func updateMetrics(_ pb: CVPixelBuffer, ts: Double) {
     recentTs.append(ts)
     if recentTs.count > 120 { recentTs.removeFirst() }
+
+    // Only lock & sample the 4K Y-plane every 10th frame (~3 Hz) to eliminate lag
+    metricsTick += 1
+    if metricsTick % 10 != 0 { return }
 
     guard CVPixelBufferGetPixelFormatType(pb) == kCVPixelFormatType_420YpCbCr8BiPlanarFullRange else { return }
     CVPixelBufferLockBaseAddress(pb, .readOnly)
