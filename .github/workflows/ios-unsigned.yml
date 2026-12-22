@@ -62,6 +62,18 @@ jobs:
             ONLY_ACTIVE_ARCH=NO \
             clean build
 
+      - name: Verify native module is linked
+        run: |
+          APP_PATH=$(find build/DerivedData/Build/Products/Release-iphoneos -maxdepth 1 -name "*.app" | head -n 1)
+          BIN_PATH="$APP_PATH/$(basename "$APP_PATH" .app)"
+          echo "Checking binary: $BIN_PATH"
+          if strings "$BIN_PATH" | grep -q "SplatScanCaptureModule"; then
+            echo "OK: SplatScanCaptureModule is linked into the binary."
+          else
+            echo "ERROR: SplatScanCaptureModule NOT found in binary!"
+            exit 1
+          fi
+
       - name: Package unsigned IPA
         run: |
           APP_PATH=$(find build/DerivedData/Build/Products/Release-iphoneos -maxdepth 1 -name "*.app" | head -n 1)
