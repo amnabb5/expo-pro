@@ -12,7 +12,7 @@ Pod::Spec.new do |s|
   s.author         = package["author"] || "SplatScan"
   s.source         = { git: "" }
 
-  s.platforms      = { ios: "16.0" }
+  s.platforms      = { ios: "15.1" }
   s.swift_version  = "5.9"
   s.source_files   = "**/*.{swift,h,m}"
   s.static_framework = true

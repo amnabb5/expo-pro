@@ -61,7 +61,7 @@ public class SplatScanCaptureModule: Module {
       let depthStride = max(1, options.depthStride ?? 1)
       let uwSide = options.recordUltraWideSideVideo ?? false
       return try CaptureEngine.shared.start(depthStride: depthStride, recordUltraWideSideVideo: uwSide)
-    }.run(on: DispatchQueue(label: "splatscan.control"))
+    }.runOnQueue(DispatchQueue(label: "splatscan.control"))
 
     AsyncFunction("stopCapture") { (promise: Promise) in
       CaptureEngine.shared.finalize(reason: "manual") { info in
@@ -75,11 +75,11 @@ public class SplatScanCaptureModule: Module {
 
     AsyncFunction("renameSession") { (id: String, name: String) -> [String: Any] in
       return try SessionStore.shared.rename(id: id, name: name)
-    }.run(on: DispatchQueue(label: "splatscan.control"))
+    }.runOnQueue(DispatchQueue(label: "splatscan.control"))
 
     AsyncFunction("deleteSession") { (id: String) in
       try SessionStore.shared.delete(id: id)
-    }.run(on: DispatchQueue(label: "splatscan.control"))
+    }.runOnQueue(DispatchQueue(label: "splatscan.control"))
 
     AsyncFunction("analyzeSession") { (id: String, options: AnalyzeOptions, promise: Promise) in
       let exporter = Exporter(sessionId: id, options: options)
@@ -95,7 +95,7 @@ public class SplatScanCaptureModule: Module {
 
     AsyncFunction("validateExport") { (id: String) -> [String: Any] in
       return try ExportValidator(sessionId: id).validate()
-    }.run(on: DispatchQueue(label: "splatscan.control"))
+    }.runOnQueue(DispatchQueue(label: "splatscan.control"))
 
     AsyncFunction("buildZip") { (id: String, promise: Promise) in
       ExportZipper.buildZip(sessionId: id) { result in
