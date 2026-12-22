@@ -515,7 +515,7 @@ final class Exporter {
       let m = p.c2w
       let rows: [[Double]] = (0..<4).map { r in
         (0..<4).map { c in
-          let col = m.columns[c]
+          let col = m[c]
           return r == 0 ? Double(col.x) : (r == 1 ? Double(col.y) : (r == 2 ? Double(col.z) : Double(col.w)))
         }
       }

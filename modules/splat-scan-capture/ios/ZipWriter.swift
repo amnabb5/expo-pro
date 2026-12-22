@@ -61,7 +61,7 @@ enum ZipWriter {
 
       // pass 1: CRC
       var crc: UInt32 = 0xFFFFFFFF
-      while let chunk = try? input.read(upToLength: chunkSize), !chunk.isEmpty {
+      while let chunk = try? input.read(upToCount: chunkSize), !chunk.isEmpty {
         chunk.withUnsafeBytes { (raw: UnsafeRawBufferPointer) in
           crc = CRC32.update(crc, with: raw.bindMemory(to: UInt8.self))
         }
@@ -92,7 +92,7 @@ enum ZipWriter {
       currentOffset += UInt64(header.count)
 
       // data
-      while let chunk = try? input.read(upToLength: chunkSize), !chunk.isEmpty {
+      while let chunk = try? input.read(upToCount: chunkSize), !chunk.isEmpty {
         out.write(chunk)
         currentOffset += UInt64(chunk.count)
         if chunk.count < chunkSize { break }

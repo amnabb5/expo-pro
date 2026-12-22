@@ -187,7 +187,7 @@ final class TransferServer {
     let chunkSize = 1 << 20
 
     func sendChunk() {
-      guard let data = try? fh.read(upToLength: chunkSize), !data.isEmpty else {
+      guard let data = try? fh.read(upToCount: chunkSize), !data.isEmpty else {
         fh.closeFile()
         servedCount += 1
         SplatScanCaptureModule.transferSink?(true, "http://\(localIPAddress() ?? "0.0.0.0"):\(port)", servedCount)

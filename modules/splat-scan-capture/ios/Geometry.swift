@@ -21,7 +21,7 @@ struct PoseRecord {
 
   /// camera-to-world matrix, ARKit/OpenGL convention (camera looks -Z, Y up)
   var c2w: simd_float4x4 {
-    let q = simd_quatf(ix: Float(qx), iy: Float(qy), iz: Float(qz), iw: Float(qw))
+    let q = simd_quatf(ix: Float(qx), iy: Float(qy), iz: Float(qz), r: Float(qw))
     let r = simd_float4x4(q)
     var m = matrix_identity_float4x4
     m.columns.0 = r.columns.0
@@ -33,7 +33,7 @@ struct PoseRecord {
 
   /// unit forward vector in world space (camera looks -Z)
   var forward: SIMD3<Float> {
-    let q = simd_quatf(ix: Float(qx), iy: Float(qy), iz: Float(qz), iw: Float(qw))
+    let q = simd_quatf(ix: Float(qx), iy: Float(qy), iz: Float(qz), r: Float(qw))
     return q.act(SIMD3<Float>(0, 0, -1))
   }
 }
@@ -100,8 +100,8 @@ enum Geometry {
     let inv = simd_inverse(c2w)
     var ra = simd_double3x3()
     for c in 0..<3 {
-      let col = inv.columns[c] // SIMD4<Float>
-      ra.columns[c] = SIMD3<Double>(Double(col.x), Double(col.y), Double(col.z))
+      let col = inv[c] // SIMD4<Float>
+      ra[c] = SIMD3<Double>(Double(col.x), Double(col.y), Double(col.z))
     }
     let ta = SIMD3<Double>(Double(inv.columns.3.x), Double(inv.columns.3.y), Double(inv.columns.3.z))
     let rc = arkitToColmapCamera * ra
@@ -114,7 +114,7 @@ enum Geometry {
   static func matToQuat(_ m: simd_double3x3) -> simd_quatd {
     // convenience accessors R[r][c]
     func R(_ r: Int, _ c: Int) -> Double {
-      let col = m.columns[c]
+      let col = m[c]
       return r == 0 ? Double(col.x) : (r == 1 ? Double(col.y) : Double(col.z))
     }
     let tr = R(0, 0) + R(1, 1) + R(2, 2)
@@ -145,8 +145,8 @@ enum Geometry {
       qz = 0.25 * s
     }
     let n = sqrt(qw * qw + qx * qx + qy * qy + qz * qz)
-    if n < 1e-12 { return simd_quatd(ix: 0, iy: 0, iz: 0, iw: 1) }
-    return simd_quatd(ix: qx / n, iy: qy / n, iz: qz / n, iw: qw / n)
+    if n < 1e-12 { return simd_quatd(ix: 0, iy: 0, iz: 0, r: 1) }
+    return simd_quatd(ix: qx / n, iy: qy / n, iz: qz / n, r: qw / n)
   }
 
   /// Median of a list (used for blur thresholds).

@@ -113,11 +113,11 @@ final class HardwareDiagnostic {
         uwPresent = discovery.devices.first != nil
 
         if let device = discovery.devices.first {
-          uw4K = device.formats.contains { fmt in
+          uw4K = device.formats.contains(where: { (fmt: AVCaptureDevice.Format) -> Bool in
             let dims = CMVideoFormatDescriptionGetDimensions(fmt.formatDescription)
             return Int(dims.width) >= 3840 &&
-              fmt.supportedFrameRateRanges.contains { $0.minFrameRate <= 30 && $0.maxFrameRate >= 30 }
-          }
+              fmt.videoSupportedFrameRateRanges.contains { $0.minFrameRate <= 30 && $0.maxFrameRate >= 30 }
+          })
           if let input = try? AVCaptureDeviceInput(device: device) {
             let output = AVCaptureVideoDataOutput()
             output.videoSettings = [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_420YpCbCr8BiPlanarFullRange]
