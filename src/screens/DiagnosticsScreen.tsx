@@ -3,12 +3,13 @@ import { ScrollView, StyleSheet, Text, View } from "react-native";
 
 import { DiagnosticReport } from "../../modules/splat-scan-capture";
 import { IconCheck, IconDepth, IconPose, IconVideo, IconWarn, IconWifi } from "../components/Icons";
-import { Btn, Hairline, Row, Screen, SectionLabel, Spinner, Title } from "../components/ui";
+import { BackButton, Btn, Hairline, Row, Screen, SectionLabel, Spinner, Title } from "../components/ui";
 import { useNav } from "../Navigator";
 import { capture, useDiagnosticProgress } from "../lib/native";
 import { colors, spacing } from "../theme";
 
 export function DiagnosticsScreen() {
+  const nav = useNav();
   const [running, setRunning] = useState(false);
   const [steps, setSteps] = useState<string[]>([]);
   const [report, setReport] = useState<DiagnosticReport | null>(null);
@@ -64,6 +65,7 @@ export function DiagnosticsScreen() {
 
   return (
     <Screen>
+      <BackButton label="Captures" onPress={() => nav.pop()} />
       <View style={styles.header}>
         <Title>Hardware check</Title>
         <Text style={styles.sub}>

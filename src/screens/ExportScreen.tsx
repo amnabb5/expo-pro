@@ -16,6 +16,7 @@ import {
   IconZip,
 } from "../components/Icons";
 import {
+  BackButton,
   Btn,
   Hairline,
   ProgressBar,
@@ -142,6 +143,7 @@ export function ExportScreen({ id }: { id: string }) {
 
   return (
     <Screen>
+      <BackButton label="Back" onPress={() => nav.pop()} />
       <View style={styles.header}>
         <Title>Export</Title>
         <Text style={styles.sub}>Nerfstudio layout + COLMAP fallback, for Spirula Studio</Text>
@@ -198,6 +200,12 @@ export function ExportScreen({ id }: { id: string }) {
         {stage === "idle" ? (
           <View style={styles.actions}>
             <Btn label="Run export pipeline" onPress={runAll} />
+          </View>
+        ) : null}
+
+        {stage === "failed" ? (
+          <View style={styles.actions}>
+            <Btn label="Retry export" onPress={runAll} />
           </View>
         ) : null}
 
@@ -264,7 +272,10 @@ export function ExportScreen({ id }: { id: string }) {
               <Btn label="Share zip" onPress={shareZip} />
               {!transferring ? (
                 <Btn label="Start Wi-Fi transfer" variant="subtle" onPress={startTransfer} />
-              ) : null}
+              ) : (
+                <Btn label="Stop Wi-Fi transfer" variant="destructive" small onPress={stopTransfer} />
+              )}
+              <Btn label="Done" variant="subtle" small onPress={() => nav.popToRoot()} />
             </View>
           </>
         ) : null}

@@ -13,6 +13,7 @@ import {
   IconWarn,
 } from "../components/Icons";
 import {
+  BackButton,
   Btn,
   Chip,
   Hairline,
@@ -107,6 +108,7 @@ export function ReviewScreen({ id }: { id: string }) {
   if (loading) {
     return (
       <Screen>
+        <BackButton label="Captures" onPress={() => nav.pop()} />
         <View style={styles.center}><Spinner /></View>
       </Screen>
     );
@@ -115,9 +117,11 @@ export function ReviewScreen({ id }: { id: string }) {
   if (!session) {
     return (
       <Screen>
+        <BackButton label="Captures" onPress={() => nav.pop()} />
         <View style={styles.center}>
           <IconWarn size={28} color={colors.red} />
           <Text style={styles.centerTitle}>Capture not found</Text>
+          <Btn label="Back to Captures" variant="subtle" small onPress={() => nav.pop()} />
         </View>
       </Screen>
     );
@@ -141,6 +145,7 @@ export function ReviewScreen({ id }: { id: string }) {
 
   return (
     <Screen>
+      <BackButton label="Captures" onPress={() => nav.pop()} />
       <View style={styles.header}>
         <View style={{ flex: 1 }}>
           <Text style={styles.name}>{session.name}</Text>

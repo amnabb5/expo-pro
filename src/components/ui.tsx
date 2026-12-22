@@ -10,7 +10,26 @@ import {
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import { colors, radius, spacing, type } from "../theme";
-import { IconChevronRight } from "./Icons";
+import { IconChevronLeft, IconChevronRight } from "./Icons";
+
+export function BackButton({
+  label = "Back",
+  onPress,
+}: {
+  label?: string;
+  onPress: () => void;
+}) {
+  return (
+    <Pressable
+      onPress={onPress}
+      hitSlop={12}
+      style={({ pressed }) => [styles.backBtn, pressed && { opacity: 0.6 }]}
+    >
+      <IconChevronLeft size={20} color={colors.accent} />
+      <Text style={styles.backLabel}>{label}</Text>
+    </Pressable>
+  );
+}
 
 export function Screen({
   children,
@@ -257,4 +276,14 @@ const styles = StyleSheet.create({
   },
   emptyTitle: { ...type.headline, marginTop: spacing.sm },
   emptyBody: { ...type.caption, textAlign: "center", lineHeight: 19 },
+  backBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    alignSelf: "flex-start",
+    gap: 2,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.xs,
+    marginBottom: 2,
+  },
+  backLabel: { color: colors.accent, fontSize: 17, fontWeight: "500" },
 });
