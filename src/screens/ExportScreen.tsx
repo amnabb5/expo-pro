@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { Linking, ScrollView, Share, StyleSheet, Text, View } from "react-native";
+import { Linking, Pressable, ScrollView, Share, StyleSheet, Text, View } from "react-native";
 import * as Sharing from "expo-sharing";
 import * as Haptics from "expo-haptics";
 
@@ -55,6 +55,7 @@ export function ExportScreen({ id }: { id: string }) {
   const [error, setError] = useState("");
   const [transferring, setTransferring] = useState(false);
   const [transferUrl, setTransferUrl] = useState("");
+  const [maxImages, setMaxImages] = useState<number>(200);
   const stageRef = useRef<Stage>("idle");
 
   useExportProgress((p: { task: string; progress: number; detail: string }) => {
@@ -80,10 +81,10 @@ export function ExportScreen({ id }: { id: string }) {
       setStage("analyze");
       setProgress(0);
       const res = await capture.analyzeSession(id, {
-        minBaselineM: 0.1,
+        minBaselineM: 0.08,
         minRotationDeg: 4,
-        maxImages: 120,
-        jpegQuality: 0.9,
+        maxImages,
+        jpegQuality: 0.95,
         exportDepth: true,
         maxPoints: 350000,
       });
@@ -112,7 +113,7 @@ export function ExportScreen({ id }: { id: string }) {
       setError(String(e?.message ?? e));
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
     }
-  }, [id]);
+  }, [id, maxImages]);
 
   const startTransfer = useCallback(async () => {
     try {
@@ -199,6 +200,20 @@ export function ExportScreen({ id }: { id: string }) {
 
         {stage === "idle" ? (
           <View style={styles.actions}>
+            <Text style={styles.presetLabel}>Max exported frames (JPEG 95%)</Text>
+            <View style={styles.presetRow}>
+              {[120, 200, 300].map((n) => (
+                <Pressable
+                  key={n}
+                  onPress={() => setMaxImages(n)}
+                  style={[styles.presetBtn, maxImages === n && styles.presetBtnActive]}
+                >
+                  <Text style={[styles.presetText, maxImages === n && styles.presetTextActive]}>
+                    {n}
+                  </Text>
+                </Pressable>
+              ))}
+            </View>
             <Btn label="Run export pipeline" onPress={runAll} />
           </View>
         ) : null}
@@ -325,4 +340,21 @@ const styles = StyleSheet.create({
   },
   urlHint: { color: colors.textDim, fontSize: 12, textAlign: "center", marginTop: 8, lineHeight: 17 },
   stopBtn: { color: colors.red, fontSize: 15, fontWeight: "600", paddingHorizontal: 6 },
+  presetLabel: { color: colors.textDim, fontSize: 12, textTransform: "uppercase", letterSpacing: 0.4 },
+  presetRow: { flexDirection: "row", gap: 8 },
+  presetBtn: {
+    flex: 1,
+    backgroundColor: colors.surface,
+    borderRadius: 10,
+    paddingVertical: 10,
+    alignItems: "center",
+    borderWidth: 1,
+    borderColor: colors.surface2,
+  },
+  presetBtnActive: {
+    backgroundColor: colors.surface2,
+    borderColor: colors.accent,
+  },
+  presetText: { color: colors.textDim, fontSize: 14, fontWeight: "600" },
+  presetTextActive: { color: colors.accent },
 });

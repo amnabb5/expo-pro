@@ -34,7 +34,7 @@ enum FrameSelector {
     // quality statistics over tracked frames
     let tracked = poses.filter { $0.trk == "normal" }
     let medianSharp = Geometry.median(tracked.map { $0.sharp })
-    let blurFloor = max(0.045, medianSharp * 0.35)
+    let blurFloor = max(0.05, medianSharp * 0.40)
     let darkFloor = 0.05
     let brightCeil = 0.97
 
@@ -434,29 +434,42 @@ final class Exporter {
       // adapt stride so we stay inside the per-frame budget
       while (dw / step) * (dh / step) > perFrameBudget { step += 1 }
 
-      var v = 0
-      while v < dh {
-        var u = 0
-        while u < dw {
+      var v = 1
+      while v < dh - 1 {
+        var u = 1
+        while u < dw - 1 {
           let idx = v * dw + u
           let dmm = mm[idx]
-          if dmm > 0, conf[idx] >= 1 { // medium or high confidence
-            let d = Float(dmm) / 1000.0
-            let uc = Float(u) + 0.5
-            let vc = Float(v) + 0.5
-            // OpenGL-style camera: image y down, camera y up, looks -Z
-            let xc = (uc - cx) * d / fx
-            let yc = -(vc - cy) * d / fy
-            let zc = -d
-            let cam = SIMD4<Float>(xc, yc, zc, 1)
-            let world4 = c2w * cam
-            let world = SIMD3<Float>(world4.x, world4.y, world4.z)
-            if world.x.isFinite && world.y.isFinite && world.z.isFinite && simd_length(world) < 500 {
-              // CGBitmapContext memory row 0 is the TOP row of the drawn image
-              let pi = (v * dw + u) * 4
-              out.pts.append((world, (rgb[pi], rgb[pi + 1], rgb[pi + 2])))
-              accepted += 1
-              if accepted >= perFrameBudget { break }
+          // Reliable iPhone 14 Pro LiDAR range: 0.2 m - 5.0 m, medium or high confidence
+          if dmm >= 200, dmm <= 5000, conf[idx] >= 1 {
+            // Skip silhouette "flying pixels" where depth jumps steeply vs neighbors
+            let dF = Float(dmm)
+            let edgeLimit = dF * 0.08
+            let nL = mm[idx - 1], nR = mm[idx + 1]
+            let nU = mm[idx - dw], nD = mm[idx + dw]
+            let edgeOk =
+              nL > 0 && abs(Float(nL) - dF) <= edgeLimit &&
+              nR > 0 && abs(Float(nR) - dF) <= edgeLimit &&
+              nU > 0 && abs(Float(nU) - dF) <= edgeLimit &&
+              nD > 0 && abs(Float(nD) - dF) <= edgeLimit
+            if edgeOk {
+              let d = dF / 1000.0
+              let uc = Float(u) + 0.5
+              let vc = Float(v) + 0.5
+              // OpenGL-style camera: image y down, camera y up, looks -Z
+              let xc = (uc - cx) * d / fx
+              let yc = -(vc - cy) * d / fy
+              let zc = -d
+              let cam = SIMD4<Float>(xc, yc, zc, 1)
+              let world4 = c2w * cam
+              let world = SIMD3<Float>(world4.x, world4.y, world4.z)
+              if world.x.isFinite && world.y.isFinite && world.z.isFinite && simd_length(world) < 500 {
+                // CGBitmapContext memory row 0 is the TOP row of the drawn image
+                let pi = (v * dw + u) * 4
+                out.pts.append((world, (rgb[pi], rgb[pi + 1], rgb[pi + 2])))
+                accepted += 1
+                if accepted >= perFrameBudget { break }
+              }
             }
           }
           u += step
@@ -645,7 +658,7 @@ final class Exporter {
         "file": "pointcloud.ply",
         "points": pointCount,
         "space": "ARKit world (meters), colors sampled from matching video frames",
-        "confidence_filter": "only high-confidence (== 2) LiDAR samples",
+        "confidence_filter": "medium and high-confidence (>= 1), clamped 0.2-5.0 m, 8% edge-jump filtered",
       ],
       "trainer_tips": [
         "In Spirula Studio open this dataset folder: transforms.json is detected first (Nerfstudio layout).",

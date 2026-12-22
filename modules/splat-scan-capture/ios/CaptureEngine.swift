@@ -77,6 +77,7 @@ final class CaptureEngine: NSObject, ARSessionDelegate {
 
   // experimental ultra-wide side recorder
   private var uwRecorder: UWSideRecorder?
+  private var cameraLocked = false
 
   private let ioQueue = DispatchQueue(label: "splatscan.io", qos: .utility)
   private let finalizeQueue = DispatchQueue(label: "splatscan.finalize")
@@ -104,7 +105,9 @@ final class CaptureEngine: NSObject, ARSessionDelegate {
     config.planeDetection = []
     config.environmentTexturing = .none
     config.isLightEstimationEnabled = false
-    if ARWorldTrackingConfiguration.supportsFrameSemantics(.sceneDepth) {
+    if ARWorldTrackingConfiguration.supportsFrameSemantics(.smoothedSceneDepth) {
+      config.frameSemantics = [.sceneDepth, .smoothedSceneDepth]
+    } else if ARWorldTrackingConfiguration.supportsFrameSemantics(.sceneDepth) {
       config.frameSemantics = [.sceneDepth]
     }
     arSession.delegateQueue = DispatchQueue(label: "splatscan.ar", qos: .userInteractive)
@@ -139,6 +142,7 @@ final class CaptureEngine: NSObject, ARSessionDelegate {
     poseHandle = try FileHandle(forWritingTo: poseURL)
 
     state = .capturing
+    lockCameraExposureAndWB()
 
     if recordUWSide {
       let rec = UWSideRecorder(outputDir: dir)
@@ -154,8 +158,51 @@ final class CaptureEngine: NSObject, ARSessionDelegate {
   /// Stop the preview ARSession without recording (Capture screen unmount).
   func cancelPreview() {
     guard state == .preparing else { return }
+    unlockCameraExposureAndWB()
     state = .idle
     arSession.pause()
+  }
+
+  /// Safely lock exposure, white balance, and focus at capture start to prevent
+  /// brightness/color flicker and focus breathing (which create floaters in GSplat).
+  private func lockCameraExposureAndWB() {
+    guard let dev = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .back) else {
+      cameraLocked = false
+      return
+    }
+    do {
+      try dev.lockForConfiguration()
+      if dev.isExposureModeSupported(.locked) { dev.exposureMode = .locked }
+      if dev.isWhiteBalanceModeSupported(.locked) { dev.whiteBalanceMode = .locked }
+      if dev.isFocusModeSupported(.locked) { dev.focusMode = .locked }
+      dev.unlockForConfiguration()
+      cameraLocked = true
+    } catch {
+      cameraLocked = false
+    }
+  }
+
+  private func unlockCameraExposureAndWB() {
+    guard cameraLocked,
+          let dev = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .back) else {
+      return
+    }
+    do {
+      try dev.lockForConfiguration()
+      if dev.isExposureModeSupported(.continuousAutoExposure) {
+        dev.exposureMode = .continuousAutoExposure
+      }
+      if dev.isWhiteBalanceModeSupported(.continuousAutoWhiteBalance) {
+        dev.whiteBalanceMode = .continuousAutoWhiteBalance
+      }
+      if dev.isFocusModeSupported(.continuousAutoFocus) {
+        dev.focusMode = .continuousAutoFocus
+      }
+      dev.unlockForConfiguration()
+    } catch {
+      // ignore unlock errors
+    }
+    cameraLocked = false
   }
 
   func finalize(reason: String, completion: (([String: Any]) -> Void)? = nil) {
@@ -188,6 +235,8 @@ final class CaptureEngine: NSObject, ARSessionDelegate {
 
     let dir = sessionDir
     let id = sessionId
+    let lockedAtCapture = cameraLocked
+    unlockCameraExposureAndWB()
     arSession.pause()
 
     finalizeQueue.async { [weak self] in
@@ -220,6 +269,8 @@ final class CaptureEngine: NSObject, ARSessionDelegate {
         "world_alignment": "gravity",
         "clock": "ARKit frame.timestamp seconds, monotonic (CMClock hostTimeClock); video, depth and poses share it",
         "first_frame_ts": self.firstTs ?? 0,
+        "camera_locked": lockedAtCapture,
+        "smoothed_depth": ARWorldTrackingConfiguration.supportsFrameSemantics(.smoothedSceneDepth),
         "path_samples": self.pathHistory,
         "ultra_wide_side_video": self.uwRecorder?.summary() ?? [:],
       ]
@@ -296,7 +347,8 @@ final class CaptureEngine: NSObject, ARSessionDelegate {
       let p = t4.columns.3
       let intr = frame.camera.intrinsics
       let res = frame.camera.imageResolution
-      let di = (frameIndex % depthStride == 0 && frame.sceneDepth?.confidenceMap != nil) ? depthIndex : -1 // depth file this frame maps to
+      let activeDepth = frame.smoothedSceneDepth ?? frame.sceneDepth
+    let di = (frameIndex % depthStride == 0 && activeDepth?.confidenceMap != nil) ? depthIndex : -1 // depth file this frame maps to
       let line = String(
         format: "{\"i\":%d,\"t\":%.6f,\"di\":%d,\"px\":%.6f,\"py\":%.6f,\"pz\":%.6f," +
           "\"qx\":%.7f,\"qy\":%.7f,\"qz\":%.7f,\"qw\":%.7f," +
@@ -312,8 +364,8 @@ final class CaptureEngine: NSObject, ARSessionDelegate {
       handle.write(line.data(using: .utf8)!)
     }
 
-    // depth
-    if frameIndex % depthStride == 0, let depth = frame.sceneDepth, depth.confidenceMap != nil {
+    // depth (prefer temporally smoothed LiDAR depth to reduce flicker & holes)
+    if frameIndex % depthStride == 0, let depth = activeDepth, depth.confidenceMap != nil {
       writeDepth(depth, ts: ts)
       depthIndex += 1
       capturedDepthCount += 1
@@ -488,8 +540,9 @@ final class CaptureEngine: NSObject, ARSessionDelegate {
       AVVideoWidthKey: w,
       AVVideoHeightKey: h,
       AVVideoCompressionPropertiesKey: [
-        AVVideoAverageBitRateKey: 26_000_000,
+        AVVideoAverageBitRateKey: 45_000_000,
         AVVideoExpectedSourceFrameRateKey: 30,
+        AVVideoProfileLevelKey: AVVideoProfileLevelH264HighAutoLevel,
       ],
     ]
     let input = AVAssetWriterInput(mediaType: .video, outputSettings: settings)
