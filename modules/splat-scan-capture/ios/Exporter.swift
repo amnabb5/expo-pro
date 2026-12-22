@@ -188,6 +188,11 @@ final class Exporter {
                     userInfo: [NSLocalizedDescriptionKey: selection.warnings.joined(separator: " ")])
     }
 
+    // AVAssetWriter starts video.mp4 at t=0 even though ARFrame.timestamp is
+    // monotonic system uptime (thousands of seconds). Subtract videoStartTs so
+    // every pose decodes its real matching video frame instead of clamping to the end.
+    let videoStartTs = (meta["first_frame_ts"] as? Double) ?? poses[0].ts
+
     // decode video frames at exact timestamps
     progress("images", 0.1, "Decoding \(selection.kept.count) frames from video")
     let asset = AVURLAsset(url: videoURL)
@@ -211,8 +216,8 @@ final class Exporter {
     let total = selection.kept.count
 
     for (i, pose) in selection.kept.enumerated() {
-      // exact video frame
-      let t = min(max(pose.ts, 0), max(duration - 0.002, 0))
+      // exact video frame (relative to video start, not raw system uptime)
+      let t = min(max(pose.ts - videoStartTs, 0), max(duration - 0.002, 0))
       let cgImage = try generator.copyCGImage(
         at: CMTime(seconds: t, preferredTimescale: 10_000), actualTime: nil
       )
@@ -257,7 +262,8 @@ final class Exporter {
     progress("cloud", 0.62, "Building LiDAR point cloud")
     var cloudPoints: [(SIMD3<Float>, (UInt8, UInt8, UInt8))] = []
     if exportDepth {
-      cloudPoints = try buildCloud(keptPoses: keptPoses, generator: generator, duration: duration)
+      cloudPoints = try buildCloud(keptPoses: keptPoses, generator: generator,
+                                   duration: duration, videoStartTs: videoStartTs)
     }
 
     progress("cloud", 0.7, "Writing pointcloud.ply (\(cloudPoints.count) points)")
@@ -386,7 +392,7 @@ final class Exporter {
   /// Back-project LiDAR depth of selected frames into ARKit world space,
   /// colored by sampling the matching video frame.
   private func buildCloud(keptPoses: [PoseRecord], generator: AVAssetImageGenerator,
-                          duration: Double) throws -> [(SIMD3<Float>, (UInt8, UInt8, UInt8))] {
+                          duration: Double, videoStartTs: Double) throws -> [(SIMD3<Float>, (UInt8, UInt8, UInt8))] {
     struct Out { var pts: [(SIMD3<Float>, (UInt8, UInt8, UInt8))] = [] }
     var out = Out()
     let dw = 256, dh = 192
@@ -404,7 +410,7 @@ final class Exporter {
       let conf = Array(data.subdata(in: (dw * dh * 2)..<(dw * dh * 3)))
 
       // decode the color frame at depth resolution for sampling
-      let t = min(max(pose.ts, 0), max(duration - 0.002, 0))
+      let t = min(max(pose.ts - videoStartTs, 0), max(duration - 0.002, 0))
       guard let cg = try? generator.copyCGImage(
         at: CMTime(seconds: t, preferredTimescale: 10_000), actualTime: nil) else { continue }
       guard let ctx = CGContext(
@@ -446,9 +452,8 @@ final class Exporter {
             let world4 = c2w * cam
             let world = SIMD3<Float>(world4.x, world4.y, world4.z)
             if world.x.isFinite && world.y.isFinite && world.z.isFinite && simd_length(world) < 500 {
-              // CGContext draws bottom-up: memory row 0 is the image BOTTOM row
-              let rgbRow = dh - 1 - v
-              let pi = (rgbRow * dw + u) * 4
+              // CGBitmapContext memory row 0 is the TOP row of the drawn image
+              let pi = (v * dw + u) * 4
               out.pts.append((world, (rgb[pi], rgb[pi + 1], rgb[pi + 2])))
               accepted += 1
               if accepted >= perFrameBudget { break }

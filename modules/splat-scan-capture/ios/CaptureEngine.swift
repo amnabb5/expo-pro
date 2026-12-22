@@ -219,6 +219,7 @@ final class CaptureEngine: NSObject, ARSessionDelegate {
         "dropped_video_frames": self.droppedVideoFrames,
         "world_alignment": "gravity",
         "clock": "ARKit frame.timestamp seconds, monotonic (CMClock hostTimeClock); video, depth and poses share it",
+        "first_frame_ts": self.firstTs ?? 0,
         "path_samples": self.pathHistory,
         "ultra_wide_side_video": self.uwRecorder?.summary() ?? [:],
       ]
