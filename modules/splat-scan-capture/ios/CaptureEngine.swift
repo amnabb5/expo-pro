@@ -295,7 +295,7 @@ final class CaptureEngine: NSObject, ARSessionDelegate {
       let p = t4.columns.3
       let intr = frame.camera.intrinsics
       let res = frame.camera.imageResolution
-      let di = (frameIndex % depthStride == 0) ? depthIndex : -1 // depth file this frame maps to
+      let di = (frameIndex % depthStride == 0 && frame.sceneDepth?.confidenceMap != nil) ? depthIndex : -1 // depth file this frame maps to
       let line = String(
         format: "{\"i\":%d,\"t\":%.6f,\"di\":%d,\"px\":%.6f,\"py\":%.6f,\"pz\":%.6f," +
           "\"qx\":%.7f,\"qy\":%.7f,\"qz\":%.7f,\"qw\":%.7f," +
@@ -312,7 +312,7 @@ final class CaptureEngine: NSObject, ARSessionDelegate {
     }
 
     // depth
-    if frameIndex % depthStride == 0, let depth = frame.sceneDepth {
+    if frameIndex % depthStride == 0, let depth = frame.sceneDepth, depth.confidenceMap != nil {
       writeDepth(depth, ts: ts)
       depthIndex += 1
       capturedDepthCount += 1
@@ -427,32 +427,39 @@ final class CaptureEngine: NSObject, ARSessionDelegate {
     }
     guard let dBase = CVPixelBufferGetBaseAddress(map),
           let cBase = CVPixelBufferGetBaseAddress(conf) else { return }
-    let dBytes = CVPixelBufferGetDataSize(map)
-    let cBytes = CVPixelBufferGetDataSize(conf)
-    let dCopy = Data(bytes: dBase, count: dBytes) // float32 meters
-    let cCopy = Data(bytes: cBase, count: cBytes) // uint8 0..2
+    let dRowBytes = CVPixelBufferGetBytesPerRow(map)
+    let cRowBytes = CVPixelBufferGetBytesPerRow(conf)
+
+    // Copy tightly row-by-row (respecting CVPixelBuffer bytesPerRow padding)
+    var dTight = [Float32](repeating: 0, count: w * h)
+    var cTight = [UInt8](repeating: 0, count: w * h)
+    for y in 0..<h {
+      let srcD = dBase.advanced(by: y * dRowBytes).assumingMemoryBound(to: Float32.self)
+      let srcC = cBase.advanced(by: y * cRowBytes).assumingMemoryBound(to: UInt8.self)
+      for x in 0..<w {
+        dTight[y * w + x] = srcD[x]
+        cTight[y * w + x] = srcC[x]
+      }
+    }
 
     let dir = sessionDir
     let index = depthIndex
     ioQueue.async { [weak self] in
-      guard let self = self, let dir = dir else { return }
+      guard self != nil, let dir = dir else { return }
       // convert float32 meters -> uint16 millimeters (0 = invalid)
-      var out = Data(capacity: w * h * 2 + cBytes)
-      dCopy.withUnsafeBytes { (raw: UnsafeRawBufferPointer) in
-        let floats = raw.bindMemory(to: Float32.self)
-        var buf = [UInt16](repeating: 0, count: w * h)
-        for i in 0..<(w * h) {
-          let v = floats[i]
-          if v.isFinite && v > 0 {
-            buf[i] = UInt16(max(1, min(65_000, (v * 1000.0).rounded())))
-          }
-        }
-        // iOS is little-endian, so the in-memory uint16 layout is already LE
-        buf.withUnsafeBytes { (bytes: UnsafeRawBufferPointer) in
-          out.append(contentsOf: bytes)
+      var out = Data(capacity: w * h * 3)
+      var buf = [UInt16](repeating: 0, count: w * h)
+      for i in 0..<(w * h) {
+        let v = dTight[i]
+        if v.isFinite && v > 0 {
+          buf[i] = UInt16(max(1, min(65_000, (v * 1000.0).rounded())))
         }
       }
-      out.append(cCopy)
+      // iOS is little-endian, so the in-memory uint16 layout is already LE
+      buf.withUnsafeBytes { (bytes: UnsafeRawBufferPointer) in
+        out.append(contentsOf: bytes)
+      }
+      out.append(contentsOf: cTight)
       let depthDir = dir.appendingPathComponent("depth")
       if !FileManager.default.fileExists(atPath: depthDir.path) {
         try? FileManager.default.createDirectory(at: depthDir, withIntermediateDirectories: true)

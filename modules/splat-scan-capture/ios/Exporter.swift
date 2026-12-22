@@ -397,15 +397,11 @@ final class Exporter {
       guard pose.depthIndex >= 0 else { continue }
       let binURL = sessionDir.appendingPathComponent("depth")
         .appendingPathComponent(String(format: "%06d.bin", pose.depthIndex))
-      guard let data = try? Data(contentsOf: binURL) else { continue }
-      let mm = data.withUnsafeBytes { raw -> [UInt16] in
-        let buf = raw.bindMemory(to: UInt16.self)
-        return Array(buf.prefix(dw * dh))
+      guard let data = try? Data(contentsOf: binURL), data.count >= dw * dh * 3 else { continue }
+      let mm = data.subdata(in: 0..<(dw * dh * 2)).withUnsafeBytes { raw -> [UInt16] in
+        Array(raw.bindMemory(to: UInt16.self))
       }
-      let conf = data.withUnsafeBytes { raw -> [UInt8] in
-        let buf = raw.bindMemory(to: UInt8.self)
-        return Array(buf.suffix(dw * dh))
-      }
+      let conf = Array(data.subdata(in: (dw * dh * 2)..<(dw * dh * 3)))
 
       // decode the color frame at depth resolution for sampling
       let t = min(max(pose.ts, 0), max(duration - 0.002, 0))
@@ -438,7 +434,7 @@ final class Exporter {
         while u < dw {
           let idx = v * dw + u
           let dmm = mm[idx]
-          if dmm > 0, conf[idx] == 2 { // high confidence only
+          if dmm > 0, conf[idx] >= 1 { // medium or high confidence
             let d = Float(dmm) / 1000.0
             let uc = Float(u) + 0.5
             let vc = Float(v) + 0.5
