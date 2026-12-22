@@ -56,7 +56,8 @@ jobs:
           SCHEME=$(basename "$WORKSPACE" .xcworkspace)
           echo "Using workspace: $WORKSPACE | scheme: $SCHEME"
 
-          xcodebuild \
+          set -o pipefail
+          if ! xcodebuild \
             -workspace "$WORKSPACE" \
             -scheme "$SCHEME" \
             -configuration Release \
@@ -65,19 +66,20 @@ jobs:
             -derivedDataPath build/DerivedData \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
-            CODE_SIGN_IDENTITY="" \
+            CODE_SIGNING_IDENTITY="" \
             ONLY_ACTIVE_ARCH=NO \
-            clean build
+            clean build > build.log 2>&1; then
+            echo "=== XCODEBUILD ERRORS ==="
+            grep -nE "error:" build.log | head -n 100 || tail -n 120 build.log
+            exit 1
+          fi
+          echo "xcodebuild succeeded."
 
       - name: Verify native module is linked
         run: |
           APP_PATH=$(find build/DerivedData/Build/Products/Release-iphoneos -maxdepth 1 -name "*.app" | head -n 1)
           BIN_PATH="$APP_PATH/$(basename "$APP_PATH" .app)"
           echo "Checking binary: $BIN_PATH"
-          echo "=== Matching module strings ==="
-          strings "$BIN_PATH" | grep -E "SplatScanCapture|ExpoHaptics|ExpoFileSystem|ExpoSharing" | sort -u | head -n 40 || true
-          echo "=== Frameworks in app ==="
-          ls -la "$APP_PATH/Frameworks/" || true
           if strings "$BIN_PATH" | grep -q "SplatScanCapture"; then
             echo "OK: SplatScanCapture is linked into the binary."
           else

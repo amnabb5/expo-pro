@@ -331,9 +331,13 @@ final class Exporter {
       throw NSError(domain: "SplatScan", code: 310,
                     userInfo: [NSLocalizedDescriptionKey: "Cannot allocate depth context"])
     }
+    guard let dst = ctx.data else {
+      throw NSError(domain: "SplatScan", code: 310,
+                    userInfo: [NSLocalizedDescriptionKey: "Depth context has no backing memory"])
+    }
     bytes.withUnsafeBytes { (raw: UnsafeRawBufferPointer) in
       if let base = raw.baseAddress {
-        memcpy(ctx.data, base, width * height * 2)
+        memcpy(dst, base, width * height * 2)
       }
     }
     guard let cg = ctx.makeImage(),
@@ -358,9 +362,13 @@ final class Exporter {
       throw NSError(domain: "SplatScan", code: 320,
                     userInfo: [NSLocalizedDescriptionKey: "Cannot allocate confidence context"])
     }
+    guard let dst = ctx.data else {
+      throw NSError(domain: "SplatScan", code: 320,
+                    userInfo: [NSLocalizedDescriptionKey: "Confidence context has no backing memory"])
+    }
     bytes.withUnsafeBytes { (raw: UnsafeRawBufferPointer) in
       if let base = raw.baseAddress {
-        memcpy(ctx.data, base, width * height)
+        memcpy(dst, base, width * height)
       }
     }
     guard let cg = ctx.makeImage(),
@@ -379,7 +387,7 @@ final class Exporter {
   /// colored by sampling the matching video frame.
   private func buildCloud(keptPoses: [PoseRecord], generator: AVAssetImageGenerator,
                           duration: Double) throws -> [(SIMD3<Float>, (UInt8, UInt8, UInt8))] {
-    struct Out { var pts: [(SIMD3<Float>, (UInt8, UInt8, UInt8))] }
+    struct Out { var pts: [(SIMD3<Float>, (UInt8, UInt8, UInt8))] = [] }
     var out = Out()
     let dw = 256, dh = 192
     let scale = 2 // sample every 2nd pixel: 128x96 per frame
@@ -441,7 +449,7 @@ final class Exporter {
             let cam = SIMD4<Float>(xc, yc, zc, 1)
             let world4 = c2w * cam
             let world = SIMD3<Float>(world4.x, world4.y, world4.z)
-            if world.isFinite && simd_length(world) < 500 {
+            if world.x.isFinite && world.y.isFinite && world.z.isFinite && simd_length(world) < 500 {
               // CGContext draws bottom-up: memory row 0 is the image BOTTOM row
               let rgbRow = dh - 1 - v
               let pi = (rgbRow * dw + u) * 4
@@ -569,7 +577,7 @@ final class Exporter {
     var pts = ""
     pts += "# LiDAR point cloud in ARKit world coordinates (= COLMAP world here). Tracks are empty; ERROR is 0.\n"
     let cap = min(cloudPoints.count, 150_000)
-    let stride = max(1, cloudPoints.count / cap)
+    let stride = cap > 0 ? max(1, cloudPoints.count / cap) : 1
     var id = 0
     var idx = 0
     while idx < cloudPoints.count {

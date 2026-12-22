@@ -168,7 +168,7 @@ final class ExportValidator {
       }
       let attrs = try? FileManager.default.attributesOfItem(atPath: plyURL.path)
       let plySize = (attrs?[.size] as? NSNumber)?.int64Value ?? 0
-      let expected = plyCount * 15 + 200
+      let expected = Int64(plyCount) * 15 + 200
       plyPass = plyPass && plyCount > 100 && plySize >= expected
     }
     checks.append(Check(name: "pointcloud.ply", pass: plyPass,
@@ -251,7 +251,7 @@ enum ExportZipper {
         }
 
         let zipURL = dir.appendingPathComponent("export.zip")
-        try fm.removeItem(at: zipURL)
+        try? fm.removeItem(at: zipURL)
         try ZipWriter.write(files: files, to: zipURL) { frac in
           SplatScanCaptureModule.progressSink?("zip", 0.9 + 0.1 * frac, "Zipping dataset")
         }

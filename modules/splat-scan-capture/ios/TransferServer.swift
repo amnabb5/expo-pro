@@ -91,8 +91,6 @@ final class TransferServer {
   func stop() {
     listener?.cancel()
     listener = nil
-    pendingListener?.cancel()
-    pendingListener = nil
     SplatScanCaptureModule.transferSink?(false, "", servedCount)
   }
 

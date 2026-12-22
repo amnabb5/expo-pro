@@ -416,7 +416,7 @@ final class CaptureEngine: NSObject, ARSessionDelegate {
 
   private func writeDepth(_ depth: ARDepthData, ts: Double) {
     let map = depth.depthMap
-    let conf = depth.confidenceMap
+    guard let conf = depth.confidenceMap else { return }
     let w = CVPixelBufferGetWidth(map)
     let h = CVPixelBufferGetHeight(map)
     CVPixelBufferLockBaseAddress(map, .readOnly)
@@ -567,7 +567,7 @@ final class CaptureEngine: NSObject, ARSessionDelegate {
       "sharpness": lastSharp,
       "elapsedMs": recording ? Int((ts - (firstTs ?? ts)) * 1000) : 0,
       "path": emittedPath,
-      "warning": warning,
+      "warning": warning.map { $0 as Any } ?? NSNull(),
     ]
     eventSink?(body)
   }

@@ -15,7 +15,7 @@ enum ZipWriter {
                     progress: @escaping (Double) -> Void) throws {
     let fm = FileManager.default
     fm.createFile(atPath: output.path, contents: nil)
-    guard let out = FileHandle(forWritingTo: output) else {
+    guard let out = try? FileHandle(forWritingTo: output) else {
       throw NSError(domain: "SplatScan", code: 600,
                     userInfo: [NSLocalizedDescriptionKey: "Cannot open zip output file"])
     }
@@ -53,7 +53,7 @@ enum ZipWriter {
                       userInfo: [NSLocalizedDescriptionKey: "File too large for zip: \(file.arcPath)"])
       }
 
-      guard let input = FileHandle(forReadingFrom: file.url) else {
+      guard let input = try? FileHandle(forReadingFrom: file.url) else {
         throw NSError(domain: "SplatScan", code: 602,
                       userInfo: [NSLocalizedDescriptionKey: "Cannot read \(file.arcPath)"])
       }

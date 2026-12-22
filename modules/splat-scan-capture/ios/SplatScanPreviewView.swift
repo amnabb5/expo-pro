@@ -17,7 +17,7 @@ final class SplatScanPreviewView: ExpoView {
     backgroundColor = .black
     scnView.backgroundColor = .black
     scnView.scene = SCNScene()
-    scnView.automaticallyUpdatesLightingConfiguration = false
+    scnView.automaticallyUpdatesLighting = false
     scnView.rendersStatistics = false
     scnView.translatesAutoresizingMaskIntoConstraints = false
     addSubview(scnView)

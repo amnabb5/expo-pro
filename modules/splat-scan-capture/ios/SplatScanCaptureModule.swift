@@ -83,7 +83,9 @@ public class SplatScanCaptureModule: Module {
 
     AsyncFunction("analyzeSession") { (id: String, options: AnalyzeOptions, promise: Promise) in
       let exporter = Exporter(sessionId: id, options: options)
-      exporter.run { result in
+      exporter.run({ task, progress, detail in
+        SplatScanCaptureModule.progressSink?(task, progress, detail)
+      }) { result in
         switch result {
         case .success(let stats):
           promise.resolve(stats)
