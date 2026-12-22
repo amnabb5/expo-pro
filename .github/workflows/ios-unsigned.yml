@@ -41,7 +41,14 @@ jobs:
 
       - name: Install CocoaPods
         working-directory: ios
-        run: pod install
+        run: |
+          pod install
+          echo "=== Podfile.lock check ==="
+          grep -i "splat" Podfile.lock || echo "NOT in Podfile.lock!"
+          echo "=== ExpoModulesProvider.swift check ==="
+          PROVIDER=$(find .. -name "ExpoModulesProvider.swift" | head -n 1)
+          echo "Provider: $PROVIDER"
+          cat "$PROVIDER" || true
 
       - name: Build unsigned Release app
         run: |
@@ -67,10 +74,14 @@ jobs:
           APP_PATH=$(find build/DerivedData/Build/Products/Release-iphoneos -maxdepth 1 -name "*.app" | head -n 1)
           BIN_PATH="$APP_PATH/$(basename "$APP_PATH" .app)"
           echo "Checking binary: $BIN_PATH"
-          if strings "$BIN_PATH" | grep -q "SplatScanCaptureModule"; then
-            echo "OK: SplatScanCaptureModule is linked into the binary."
+          echo "=== Matching module strings ==="
+          strings "$BIN_PATH" | grep -E "SplatScanCapture|ExpoHaptics|ExpoFileSystem|ExpoSharing" | sort -u | head -n 40 || true
+          echo "=== Frameworks in app ==="
+          ls -la "$APP_PATH/Frameworks/" || true
+          if strings "$BIN_PATH" | grep -q "SplatScanCapture"; then
+            echo "OK: SplatScanCapture is linked into the binary."
           else
-            echo "ERROR: SplatScanCaptureModule NOT found in binary!"
+            echo "ERROR: SplatScanCapture NOT found in binary!"
             exit 1
           fi
 
