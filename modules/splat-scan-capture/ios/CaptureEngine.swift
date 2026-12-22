@@ -340,6 +340,8 @@ final class CaptureEngine: NSObject, ARSessionDelegate {
     frameIndex += 1
     updateMetrics(frame: frame)
 
+    let activeDepth = frame.smoothedSceneDepth ?? frame.sceneDepth
+
     // pose line
     if let handle = poseHandle {
       let t4 = frame.camera.transform
@@ -347,8 +349,7 @@ final class CaptureEngine: NSObject, ARSessionDelegate {
       let p = t4.columns.3
       let intr = frame.camera.intrinsics
       let res = frame.camera.imageResolution
-      let activeDepth = frame.smoothedSceneDepth ?? frame.sceneDepth
-    let di = (frameIndex % depthStride == 0 && activeDepth?.confidenceMap != nil) ? depthIndex : -1 // depth file this frame maps to
+      let di = (frameIndex % depthStride == 0 && activeDepth?.confidenceMap != nil) ? depthIndex : -1 // depth file this frame maps to
       let line = String(
         format: "{\"i\":%d,\"t\":%.6f,\"di\":%d,\"px\":%.6f,\"py\":%.6f,\"pz\":%.6f," +
           "\"qx\":%.7f,\"qy\":%.7f,\"qz\":%.7f,\"qw\":%.7f," +
